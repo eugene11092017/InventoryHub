@@ -1,0 +1,535 @@
+@page "/"
+@page "/products"
+@using InventoryHub.Shared.Models
+@using InventoryHub.Client.Services
+@inject IInventoryService InventoryService
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<PageTitle>InventoryHub - Products</PageTitle>
+
+<div class="container-fluid mt-4">
+    <div class="row mb-4">
+        <div class="col">
+            <h2>Inventory Management</h2>
+            <p class="text-muted">Manage your products and track inventory in real-time</p>
+        </div>
+        <div class="col-auto">
+            <button @onclick="ShowAddProductModal" class="btn btn-primary">
+                <i class="bi bi-plus-circle"></i> Add Product
+            </button>
+            <button @onclick="RefreshProducts" class="btn btn-outline-secondary ms-2" 
+                    disabled="@isLoading">
+                <i class="bi bi-arrow-clockwise"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="input-group">
+                <input type="text" class="form-control" 
+                       @bind="searchQuery" 
+                       @bind:event="oninput"
+                       placeholder="Search products by name, category, or SKU..." />
+                <button @onclick="SearchProducts" class="btn btn-outline-secondary">
+                    <i class="bi bi-search"></i> Search
+                </button>
+                @if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    <button @onclick="ClearSearch" class="btn btn-outline-danger">
+                        <i class="bi bi-x-circle"></i> Clear
+                    </button>
+                }
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="d-flex justify-content-end">
+                <span class="badge bg-info me-2">Total: @products.Count</span>
+                <span class="badge bg-warning me-2">Low Stock: @lowStockCount</span>
+                <span class="badge bg-danger">Out of Stock: @outOfStockCount</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Indicator -->
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-3">Loading inventory data...</p>
+        </div>
+    }
+
+    <!-- Error Message -->
+    @if (showError)
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <strong>Error!</strong> @errorMessage
+            <button type="button" class="btn-close" @onclick="DismissError"></button>
+        </div>
+    }
+
+    <!-- Products Table -->
+    @if (!isLoading && products.Any())
+    {
+        <div class="card">
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Product</th>
+                                <th>Category</th>
+                                <th>Price</th>
+                                <th>Quantity</th>
+                                <th>Status</th>
+                                <th>Supplier</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var product in products)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="d-flex align-items-center">
+                                            @if (!string.IsNullOrEmpty(product.ImageUrl))
+                                            {
+                                                <img src="@product.ImageUrl" 
+                                                     class="rounded me-3" 
+                                                     style="width: 50px; height: 50px; object-fit: cover;" 
+                                                     alt="@product.Name" />
+                                            }
+                                            <div>
+                                                <strong>@product.Name</strong><br/>
+                                                <small class="text-muted">@product.Sku</small>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-secondary">@product.Category</span>
+                                    </td>
+                                    <td>
+                                        @if (product.DiscountPrice.HasValue && product.DiscountPrice < product.Price)
+                                        {
+                                            <div>
+                                                <span class="text-muted text-decoration-line-through">
+                                                    $@product.Price.ToString("F2")
+                                                </span><br/>
+                                                <strong class="text-danger">
+                                                    $@product.DiscountPrice.Value.ToString("F2")
+                                                </strong>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <strong>$@product.Price.ToString("F2")</strong>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="badge @GetQuantityBadgeClass(product.Quantity)">
+                                            @product.Quantity
+                                        </span>
+                                    </td>
+                                    <td>
+                                        @if (product.Quantity == 0)
+                                        {
+                                            <span class="badge bg-danger">Out of Stock</span>
+                                        }
+                                        else if (product.Quantity <= 10)
+                                        {
+                                            <span class="badge bg-warning">Low Stock</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-success">In Stock</span>
+                                        }
+                                    </td>
+                                    <td>@product.Supplier</td>
+                                    <td>
+                                        <button @onclick="() => ViewProduct(product.Id)" 
+                                                class="btn btn-sm btn-outline-info me-1"
+                                                title="View Details">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                        <button @onclick="() => ShowEditProductModal(product)" 
+                                                class="btn btn-sm btn-outline-warning me-1"
+                                                title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </button>
+                                        <button @onclick="() => ConfirmDeleteProduct(product)" 
+                                                class="btn btn-sm btn-outline-danger"
+                                                title="Delete">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    else if (!isLoading && !products.Any())
+    {
+        <div class="text-center py-5">
+            <i class="bi bi-box-seam" style="font-size: 4rem; color: #6c757d;"></i>
+            <h4 class="mt-3">No Products Found</h4>
+            <p class="text-muted">
+                @if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    <span>No products match your search criteria.</span>
+                }
+                else
+                {
+                    <span>Your inventory is empty. Add your first product!</span>
+                }
+            </p>
+            <button @onclick="ShowAddProductModal" class="btn btn-primary mt-2">
+                <i class="bi bi-plus-circle"></i> Add First Product
+            </button>
+        </div>
+    }
+</div>
+
+<!-- Add/Edit Product Modal -->
+@if (showProductModal)
+{
+    <div class="modal show d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        @(isEditing ? "Edit Product" : "Add New Product")
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseProductModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">Product Name *</label>
+                                <input type="text" class="form-control" @bind="currentProduct.Name" 
+                                       required />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Category *</label>
+                                <select class="form-select" @bind="currentProduct.Category">
+                                    <option value="">Select Category</option>
+                                    <option value="Electronics">Electronics</option>
+                                    <option value="Clothing">Clothing</option>
+                                    <option value="Books">Books</option>
+                                    <option value="Home & Garden">Home & Garden</option>
+                                    <option value="Sports">Sports</option>
+                                    <option value="Toys">Toys</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Price *</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" class="form-control" @bind="currentProduct.Price" 
+                                           step="0.01" min="0.01" required />
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Quantity *</label>
+                                <input type="number" class="form-control" @bind="currentProduct.Quantity" 
+                                       min="0" required />
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label class="form-label">SKU</label>
+                                <input type="text" class="form-control" @bind="currentProduct.Sku" 
+                                       placeholder="Auto-generated if empty" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Supplier</label>
+                                <input type="text" class="form-control" @bind="currentProduct.Supplier" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Discount Price (Optional)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input type="number" class="form-control" 
+                                           @bind="currentProduct.DiscountPrice" 
+                                           step="0.01" min="0" />
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Image URL (Optional)</label>
+                                <input type="text" class="form-control" @bind="currentProduct.ImageUrl" 
+                                       placeholder="https://example.com/image.jpg" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" rows="3" @bind="currentProduct.Description"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseProductModal">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-primary" @onclick="SaveProduct">
+                        @(isEditing ? "Update Product" : "Add Product")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Delete Confirmation Modal -->
+@if (showDeleteModal)
+{
+    <div class="modal show d-block" tabindex="-1" role="dialog" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title text-danger">Confirm Delete</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete the product <strong>@productToDelete?.Name</strong>?</p>
+                    <p class="text-muted">This action cannot be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseDeleteModal">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteProduct">
+                        <i class="bi bi-trash"></i> Delete Product
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Product> products = new();
+    private bool isLoading = false;
+    private bool showError = false;
+    private string errorMessage = string.Empty;
+    private string searchQuery = string.Empty;
+    
+    // Modal states
+    private bool showProductModal = false;
+    private bool showDeleteModal = false;
+    private bool isEditing = false;
+    private ProductRequest currentProduct = new();
+    private Product? productToDelete;
+    private Guid? editingProductId;
+    
+    // Statistics
+    private int lowStockCount = 0;
+    private int outOfStockCount = 0;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProducts();
+    }
+    
+    private async Task LoadProducts()
+    {
+        isLoading = true;
+        showError = false;
+        
+        var response = await InventoryService.GetProductsAsync();
+        
+        if (response.Success && response.Data != null)
+        {
+            products = response.Data;
+            UpdateStatistics();
+        }
+        else
+        {
+            ShowError(response.Message);
+        }
+        
+        isLoading = false;
+    }
+    
+    private void UpdateStatistics()
+    {
+        lowStockCount = products.Count(p => p.Quantity > 0 && p.Quantity <= 10);
+        outOfStockCount = products.Count(p => p.Quantity == 0);
+    }
+    
+    private async Task SearchProducts()
+    {
+        if (string.IsNullOrWhiteSpace(searchQuery))
+        {
+            await LoadProducts();
+            return;
+        }
+        
+        isLoading = true;
+        var response = await InventoryService.SearchProductsAsync(searchQuery);
+        
+        if (response.Success && response.Data != null)
+        {
+            products = response.Data;
+            UpdateStatistics();
+        }
+        else
+        {
+            ShowError(response.Message);
+        }
+        
+        isLoading = false;
+    }
+    
+    private void ClearSearch()
+    {
+        searchQuery = string.Empty;
+        _ = LoadProducts();
+    }
+    
+    private void ShowAddProductModal()
+    {
+        currentProduct = new ProductRequest();
+        isEditing = false;
+        editingProductId = null;
+        showProductModal = true;
+    }
+    
+    private void ShowEditProductModal(Product product)
+    {
+        currentProduct = new ProductRequest
+        {
+            Name = product.Name,
+            Description = product.Description,
+            Category = product.Category,
+            Price = product.Price,
+            Quantity = product.Quantity,
+            Sku = product.Sku,
+            Supplier = product.Supplier,
+            DiscountPrice = product.DiscountPrice,
+            ImageUrl = product.ImageUrl
+        };
+        isEditing = true;
+        editingProductId = product.Id;
+        showProductModal = true;
+    }
+    
+    private void CloseProductModal()
+    {
+        showProductModal = false;
+        currentProduct = new ProductRequest();
+    }
+    
+    private async Task SaveProduct()
+    {
+        if (string.IsNullOrWhiteSpace(currentProduct.Name))
+        {
+            ShowError("Product name is required");
+            return;
+        }
+        
+        if (currentProduct.Price <= 0)
+        {
+            ShowError("Price must be greater than 0");
+            return;
+        }
+        
+        isLoading = true;
+        ApiResponse<Product> response;
+        
+        if (isEditing && editingProductId.HasValue)
+        {
+            response = await InventoryService.UpdateProductAsync(editingProductId.Value, currentProduct);
+        }
+        else
+        {
+            response = await InventoryService.CreateProductAsync(currentProduct);
+        }
+        
+        if (response.Success)
+        {
+            CloseProductModal();
+            await LoadProducts();
+        }
+        else
+        {
+            ShowError(response.Message);
+        }
+        
+        isLoading = false;
+    }
+    
+    private void ConfirmDeleteProduct(Product product)
+    {
+        productToDelete = product;
+        showDeleteModal = true;
+    }
+    
+    private void CloseDeleteModal()
+    {
+        showDeleteModal = false;
+        productToDelete = null;
+    }
+    
+    private async Task DeleteProduct()
+    {
+        if (productToDelete == null) return;
+        
+        isLoading = true;
+        var response = await InventoryService.DeleteProductAsync(productToDelete.Id);
+        
+        if (response.Success)
+        {
+            CloseDeleteModal();
+            await LoadProducts();
+        }
+        else
+        {
+            ShowError(response.Message);
+        }
+        
+        isLoading = false;
+    }
+    
+    private void ViewProduct(Guid productId)
+    {
+        Navigation.NavigateTo($"/product/{productId}");
+    }
+    
+    private async Task RefreshProducts()
+    {
+        await LoadProducts();
+    }
+    
+    private void ShowError(string message)
+    {
+        errorMessage = message;
+        showError = true;
+    }
+    
+    private void DismissError()
+    {
+        showError = false;
+        errorMessage = string.Empty;
+    }
+    
+    private string GetQuantityBadgeClass(int quantity)
+    {
+        if (quantity == 0) return "bg-danger";
+        if (quantity <= 10) return "bg-warning";
+        return "bg-success";
+    }
+    
+    public void Dispose()
+    {
+        // Cleanup if needed
+    }
+}

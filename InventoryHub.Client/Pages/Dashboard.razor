@@ -1,0 +1,171 @@
+@page "/dashboard"
+@using InventoryHub.Shared.Models
+@using InventoryHub.Client.Services
+@inject IInventoryService InventoryService
+
+<PageTitle>InventoryHub - Dashboard</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h2>Inventory Dashboard</h2>
+    <p class="text-muted">Real-time overview of your inventory performance</p>
+    
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else if (metrics != null)
+    {
+        <!-- Stats Cards -->
+        <div class="row mb-4">
+            <div class="col-md-3 mb-3">
+                <div class="card text-white bg-primary">
+                    <div class="card-body">
+                        <h5 class="card-title">Total Products</h5>
+                        <h2 class="card-text">@metrics.TotalProducts</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="card text-white bg-warning">
+                    <div class="card-body">
+                        <h5 class="card-title">Low Stock</h5>
+                        <h2 class="card-text">@metrics.LowStockProducts</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="card text-white bg-danger">
+                    <div class="card-body">
+                        <h5 class="card-title">Out of Stock</h5>
+                        <h2 class="card-text">@metrics.OutOfStockProducts</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3 mb-3">
+                <div class="card text-white bg-success">
+                    <div class="card-body">
+                        <h5 class="card-title">Total Value</h5>
+                        <h2 class="card-text">$@metrics.TotalInventoryValue.ToString("F2")</h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Charts and Details -->
+        <div class="row">
+            <!-- Recently Added Products -->
+            <div class="col-md-6 mb-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Recently Added Products</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="list-group">
+                            @foreach (var product in metrics.RecentlyAdded)
+                            {
+                                <div class="list-group-item">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <strong>@product.Name</strong><br/>
+                                            <small class="text-muted">@product.Category</small>
+                                        </div>
+                                        <span class="badge @GetQuantityBadgeClass(product.Quantity)">
+                                            @product.Quantity
+                                        </span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Low Stock Items -->
+            <div class="col-md-6 mb-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Low Stock Items</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="list-group">
+                            @foreach (var product in metrics.LowStockItems)
+                            {
+                                <div class="list-group-item list-group-item-warning">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div>
+                                            <strong>@product.Name</strong><br/>
+                                            <small class="text-muted">@product.Sku</small>
+                                        </div>
+                                        <span class="badge bg-warning">
+                                            @product.Quantity left
+                                        </span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Category Distribution -->
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Products by Category</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            @foreach (var category in metrics.ProductsByCategory)
+                            {
+                                <div class="col-md-3 mb-2">
+                                    <div class="card">
+                                        <div class="card-body text-center">
+                                            <h6>@category.Key</h6>
+                                            <h3>@category.Value</h3>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private InventoryMetrics? metrics;
+    private bool isLoading = true;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMetrics();
+    }
+    
+    private async Task LoadMetrics()
+    {
+        isLoading = true;
+        var response = await InventoryService.GetMetricsAsync();
+        
+        if (response.Success && response.Data != null)
+        {
+            metrics = response.Data;
+        }
+        
+        isLoading = false;
+    }
+    
+    private string GetQuantityBadgeClass(int quantity)
+    {
+        if (quantity == 0) return "bg-danger";
+        if (quantity <= 10) return "bg-warning";
+        return "bg-success";
+    }
+}
